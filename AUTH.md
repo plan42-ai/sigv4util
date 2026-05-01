@@ -1,33 +1,19 @@
 # 0. Background
 
-Generally, we utilize JWT based authentication for service-to-service communication where ever possible.
-However, there are 2 services that require SigV4 authentication: The Tokenizer and the Metadata service. This is because
-the Tokenizer is what generates JWT tokens, and the Metadata service is a dependency of the Tokenizer. 
-
-To be able to effectively bootstrap everything, we need the tokenizer and it's dependencies to be able to authenticate
-to each other before we can start generating JWT tokens.
-
-We use sigv4 for this.
+This repo provides both server and client tools to enable using Sigv4 for sevice-to-service authentication and authorization. 
 
 All AWS Compute (or at least all the compute we use) has built-in support for AWS IAM roles. That is, whether running on
-EC2, EKS, or Lambda, the AWS control plane has the ability to automatically assume a defined IAM role and provide the
-assume-role-credentials transparently to the workload. This is generally done to enable code running in AWS to
-interact with other AWS services (access S3 buckets, DDB tables, SQS queues, etc). It also provides compute workloads
-with dynamic, short-lived credentials that are rotated automatically.
+EC2, EKS, or Lambda, the AWS control plane has the ability to automatically assume a defined IAM role, provide the
+assume-role-credentials transparently to the workload, and automatically renew credentials as they expire. This is generally 
+done to enable code running in AWS to interact with other AWS services (access S3 buckets, DDB tables, SQS queues, etc). It
+also provides compute workloads with dynamic, short-lived credentials that are rotated automatically.
 
 Typically, services are deployed such that each service has a unique associated IAM role that has the IAM permissions
-that service needs to operate.
+that service needs to operate. This means it's possible to use the identity of the IAM role (i.e. `arn:aws:iam::123456789012:role/MyServiceRole`)
+as the identity of the associated service.
 
-This means it's possible to use the identity of the IAM role (i.e. `arn:aws:iam::123456789012:role/MyServiceRole`) as
-the identity of the associated service.
-
-By having the Tokenizer support SIGV4 authentication, it's possible for other services to boot up, access their automated
-assume role credentials, and then call the Tokenizer to exchange them for a JWT token. That JWT token can then be used
-to for all subsequent service-to-service communication.
-
-When supporting Identity Federation, we can even use such tokens to authenticate to external services such as Github.
-
-We make the Medata Service also support Sigv4 to avoid circular dependencies. 
+By having services support SIGV4 authentication, it's possible for other services to boot up, access their automated
+assume role credentials, and then make a service call, without needing to acess long lived secrets from a secret manager.
 
 ## 1. How does Sigv4 work?
 
@@ -78,7 +64,7 @@ specifically Sigv4 auth to run any code in AWS, so this trust is reasonable
 One issue with using a Sigv4 signed request as an authentication token is that it re-introduces the possibility of
 replay attacks. If an attacker has access to a Sigv4 signed request, they could attach it to a different request to one
 of our services and successfully authenticate. Similarly if one of our services were to be compromised, they could
-extract the Sigv4 signed request from a legitimate request use it to impersonate the caller to another service.
+extract the Sigv4 signed request from a legitimate request and use it to impersonate the caller to another service.
 
 That would be bad. To prevent replays and impersonation, we need to cryptographically bind the Sigv4 signed request to
 the request it's attached to. The simplest way to do that is to construct a hash of the "outer" request the "inner"
